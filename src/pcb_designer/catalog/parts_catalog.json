@@ -1,0 +1,114 @@
+{
+  "schema_version": "1.0",
+  "parts": [
+    {
+      "part_id": "R_0603",
+      "category": "resistor",
+      "ref_prefix": "R",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "default_value": "1k",
+      "description": "SMD resistor 0603 (1608 metric)",
+      "pins": [
+        {"number": "1", "name": "1", "pin_type": "passive"},
+        {"number": "2", "name": "2", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.96, "height": 1.46},
+      "pads": [
+        {"number": "1", "x_mm": -0.825, "y_mm": 0.0, "width_mm": 0.8, "height_mm": 0.95, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 0.825, "y_mm": 0.0, "width_mm": 0.8, "height_mm": 0.95, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "C_0603",
+      "category": "capacitor",
+      "ref_prefix": "C",
+      "footprint": "Capacitor_SMD:C_0603_1608Metric",
+      "default_value": "100nF",
+      "description": "SMD ceramic capacitor 0603 (1608 metric)",
+      "pins": [
+        {"number": "1", "name": "1", "pin_type": "passive"},
+        {"number": "2", "name": "2", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.96, "height": 1.46},
+      "pads": [
+        {"number": "1", "x_mm": -0.825, "y_mm": 0.0, "width_mm": 0.8, "height_mm": 0.95, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 0.825, "y_mm": 0.0, "width_mm": 0.8, "height_mm": 0.95, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "LED_0603",
+      "category": "led",
+      "ref_prefix": "D",
+      "footprint": "LED_SMD:LED_0603_1608Metric",
+      "default_value": "RED",
+      "description": "SMD LED 0603 (pin 1: Anode, pin 2: Cathode)",
+      "pins": [
+        {"number": "1", "name": "Anode", "pin_type": "passive"},
+        {"number": "2", "name": "Cathode", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.96, "height": 1.46},
+      "pads": [
+        {"number": "1", "x_mm": -0.825, "y_mm": 0.0, "width_mm": 0.8, "height_mm": 0.95, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 0.825, "y_mm": 0.0, "width_mm": 0.8, "height_mm": 0.95, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "Header_1x02",
+      "category": "connector",
+      "ref_prefix": "J",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "default_value": "CONN_01x02",
+      "description": "2-pin 2.54mm pitch header",
+      "pins": [
+        {"number": "1", "name": "Pin_1", "pin_type": "passive"},
+        {"number": "2", "name": "Pin_2", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.6, "height": 5.1},
+      "pads": [
+        {"number": "1", "x_mm": 0.0, "y_mm": -1.27, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "rect", "drill_mm": 1.0},
+        {"number": "2", "x_mm": 0.0, "y_mm": 1.27, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0}
+      ]
+    },
+    {
+      "part_id": "XIAO_Module",
+      "category": "mcu_module",
+      "ref_prefix": "U",
+      "footprint": "Module:Seeed_XIAO",
+      "default_value": "Seeed_XIAO",
+      "description": "Seeed Studio XIAO 14-pin microcontroller module",
+      "pins": [
+        {"number": "1", "name": "D0_A0", "pin_type": "bidirectional"},
+        {"number": "2", "name": "D1_A1", "pin_type": "bidirectional"},
+        {"number": "3", "name": "D2_A2", "pin_type": "bidirectional"},
+        {"number": "4", "name": "D3_A3", "pin_type": "bidirectional"},
+        {"number": "5", "name": "D4_SDA", "pin_type": "bidirectional"},
+        {"number": "6", "name": "D5_SCL", "pin_type": "bidirectional"},
+        {"number": "7", "name": "D6_TX", "pin_type": "bidirectional"},
+        {"number": "8", "name": "D7_RX", "pin_type": "bidirectional"},
+        {"number": "9", "name": "D8_SCK", "pin_type": "bidirectional"},
+        {"number": "10", "name": "D9_MISO", "pin_type": "bidirectional"},
+        {"number": "11", "name": "D10_MOSI", "pin_type": "bidirectional"},
+        {"number": "12", "name": "3V3", "pin_type": "power_out"},
+        {"number": "13", "name": "GND", "pin_type": "power_in"},
+        {"number": "14", "name": "5V", "pin_type": "power_in"}
+      ],
+      "courtyard_mm": {"width": 18.5, "height": 21.5},
+      "pads": [
+        {"number": "1", "x_mm": -7.62, "y_mm": -7.62, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "rect", "drill_mm": 1.0},
+        {"number": "2", "x_mm": -7.62, "y_mm": -5.08, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "3", "x_mm": -7.62, "y_mm": -2.54, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "4", "x_mm": -7.62, "y_mm": 0.0, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "5", "x_mm": -7.62, "y_mm": 2.54, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "6", "x_mm": -7.62, "y_mm": 5.08, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "7", "x_mm": -7.62, "y_mm": 7.62, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "8", "x_mm": 7.62, "y_mm": 7.62, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "9", "x_mm": 7.62, "y_mm": 5.08, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "10", "x_mm": 7.62, "y_mm": 2.54, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "11", "x_mm": 7.62, "y_mm": 0.0, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "12", "x_mm": 7.62, "y_mm": -2.54, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "13", "x_mm": 7.62, "y_mm": -5.08, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "14", "x_mm": 7.62, "y_mm": -7.62, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0}
+      ]
+    }
+  ]
+}

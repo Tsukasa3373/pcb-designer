@@ -1,0 +1,21 @@
+# Python / virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Test & tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local PCB project runtime outputs
+.checkpoints/
+.verification/
+.routing/
+*.kicad_pcb-bak

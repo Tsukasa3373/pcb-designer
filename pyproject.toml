@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcb-designer"
+version = "0.5.0"
+description = "Constraint-based JSON IR driven PCB design tool (Phase 5: Autorouting & manufacturing package)"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0",
+    "fastmcp>=2.0",
+    "kiutils>=1.4.8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+pcb-designer-mcp = "pcb_designer.mcp_server:main"
+pcb-designer = "pcb_designer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"pcb_designer.catalog" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
