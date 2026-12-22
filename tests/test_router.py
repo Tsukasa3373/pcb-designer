@@ -352,3 +352,85 @@ def test_real_freerouting_autoroute_integration(tmp_path: Path) -> None:
     if KiCadCliRunner().is_available():
         drc = svc.run_drc(pcb_path=routed_path, auto_export=False)
         assert drc["ok"] is True
+
+
+@pytest.mark.parametrize("rotation_deg", [0.0, 90.0, 180.0, 270.0])
+def test_dsn_rotated_footprint_pad_world_coords_match_kicad(rotation_deg: float) -> None:
+    import math
+
+    from pcb_designer.catalog import PartCatalog
+    from pcb_designer.ir import BoardSpec, ProjectIR
+    from pcb_designer.solver.placement_solver import PlacedComponent, PlacementResult
+
+    catalog = PartCatalog()
+    part = catalog.get_part("SOT23_5_LDO")
+    comp = catalog.instantiate_component("SOT23_5_LDO", "U1")
+    ir = ProjectIR(
+        project_name="rot_test",
+        board=BoardSpec(width_mm=30.0, height_mm=20.0),
+        components=[comp],
+    )
+    placement = PlacementResult(
+        board_margin_mm=0.5,
+        component_clearance_mm=0.25,
+        placements={
+            "U1": PlacedComponent(
+                ref="U1",
+                x_mm=12.0,
+                y_mm=8.5,
+                rotation_deg=rotation_deg,
+                layer="F.Cu",
+                courtyard_width_mm=part.courtyard_mm.width,
+                courtyard_height_mm=part.courtyard_mm.height,
+            )
+        },
+    )
+
+    pcb_ast = parse_sexpr(KiCadPcbExporter(catalog=catalog).build_pcb_text(ir, placement))
+    dsn_ast = parse_sexpr(SpecctraDsnExporter(catalog=catalog).build_dsn_text(ir, placement))
+
+    # Extract KiCad world pad coordinates
+    fp_node = _find_children(pcb_ast, "footprint")[0]
+    fp_at = _find_child(fp_node, "at")
+    assert fp_at is not None
+    fx, fy = float(fp_at[1]), float(fp_at[2])
+    theta_deg = float(fp_at[3]) if len(fp_at) >= 4 else 0.0
+    theta_rad = math.radians(theta_deg)
+
+    kicad_pad_world: dict[str, tuple[float, float]] = {}
+    for pad in _find_children(fp_node, "pad"):
+        pad_at = _find_child(pad, "at")
+        assert pad_at is not None
+        px, py = float(pad_at[1]), float(pad_at[2])
+        kx = fx + px * math.cos(theta_rad) + py * math.sin(theta_rad)
+        ky = fy - px * math.sin(theta_rad) + py * math.cos(theta_rad)
+        kicad_pad_world[pad[1]] = (kx, ky)
+
+    # Extract DSN place & library image pin coordinates and transform back to KiCad mm (+Y down)
+    placement_node = _find_child(dsn_ast, "placement")
+    library_node = _find_child(dsn_ast, "library")
+    assert placement_node is not None and library_node is not None
+
+    comp_group = _find_children(placement_node, "component")[0]
+    image_name = comp_group[1]
+    place_node = _find_children(comp_group, "place")[0]
+    assert place_node[1] == "U1"
+    dx, dy = float(place_node[2]), float(place_node[3])
+    phi_deg = float(place_node[5])
+    assert phi_deg == pytest.approx(rotation_deg % 360.0)
+    phi_rad = math.radians(phi_deg)
+
+    image_node = next(
+        img for img in _find_children(library_node, "image") if img[1] == image_name
+    )
+    dsn_pad_world: dict[str, tuple[float, float]] = {}
+    for pin in _find_children(image_node, "pin"):
+        pin_num = pin[2]
+        qx, qy = float(pin[3]), float(pin[4])
+        dsn_x_mm = (dx + qx * math.cos(phi_rad) - qy * math.sin(phi_rad)) / 1000.0
+        dsn_y_mm = -(dy + qx * math.sin(phi_rad) + qy * math.cos(phi_rad)) / 1000.0
+        dsn_pad_world[pin_num] = (dsn_x_mm, dsn_y_mm)
+
+    assert set(dsn_pad_world.keys()) == {"1", "2", "3", "4", "5"}
+    for pin_num, expected_xy in kicad_pad_world.items():
+        assert dsn_pad_world[pin_num] == pytest.approx(expected_xy, abs=1e-4)

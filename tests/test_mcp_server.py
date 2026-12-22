@@ -71,7 +71,7 @@ def test_mcp_e2e_build_circuit_restart_and_errors(tmp_path: Path) -> None:
 
             parts = _payload(await client.call_tool("list_catalog_parts", {}))
             assert parts["ok"] is True
-            assert parts["data"]["count"] == 5
+            assert parts["data"]["count"] == 15
 
             created = _payload(
                 await client.call_tool(
@@ -691,6 +691,73 @@ def test_mcp_autoroute_and_manufacturing_package_e2e(
             assert full_pkg["ok"] is True
             assert full_pkg["data"]["gerbers_zip"]["file_size_bytes"] > 0
             assert Path(full_pkg["data"]["gerbers_zip"]["path"]).is_file()
+
+    asyncio.run(run())
+
+
+def test_mcp_custom_parts_and_erc_feedback(tmp_path: Path) -> None:
+    import json
+
+    from pcb_designer.catalog import CUSTOM_PARTS_FILENAME
+
+    async def run() -> None:
+        custom_payload = {
+            "schema_version": "1.0",
+            "parts": [
+                {
+                    "part_id": "Custom_LED_Big",
+                    "category": "led",
+                    "ref_prefix": "D",
+                    "footprint": "Custom:LED_Big",
+                    "default_value": "GREEN",
+                    "pins": [
+                        {"number": "1", "name": "Anode", "pin_type": "passive"},
+                        {"number": "2", "name": "Cathode", "pin_type": "passive"},
+                    ],
+                    "courtyard_mm": {"width": 5.0, "height": 3.0},
+                    "pads": [
+                        {"number": "1", "x_mm": -1.5, "y_mm": 0.0, "width_mm": 1.2, "height_mm": 1.4, "pad_type": "smd", "shape": "roundrect"},
+                        {"number": "2", "x_mm": 1.5, "y_mm": 0.0, "width_mm": 1.2, "height_mm": 1.4, "pad_type": "smd", "shape": "roundrect"},
+                    ],
+                }
+            ],
+        }
+        (tmp_path / CUSTOM_PARTS_FILENAME).write_text(
+            json.dumps(custom_payload), encoding="utf-8"
+        )
+
+        server = create_mcp_server(tmp_path)
+        async with Client(server) as client:
+            parts = _payload(await client.call_tool("list_catalog_parts", {}))
+            assert parts["ok"] is True
+            assert parts["data"]["count"] == 16
+            assert any(p["part_id"] == "Custom_LED_Big" for p in parts["data"]["parts"])
+
+            assert _payload(
+                await client.call_tool(
+                    "create_project",
+                    {"name": "mcp_custom_demo", "width_mm": 30.0, "height_mm": 20.0},
+                )
+            )["ok"] is True
+            assert _payload(
+                await client.call_tool(
+                    "add_component", {"part_id": "Custom_LED_Big", "ref": "D1"}
+                )
+            )["ok"] is True
+            ldo = _payload(
+                await client.call_tool(
+                    "add_component", {"part_id": "SOT23_5_LDO", "ref": "U1"}
+                )
+            )
+            assert ldo["ok"] is True
+            assert ldo["summary"]["erc_warning_count"] == 1
+            assert ldo["summary"]["erc_warnings"][0]["code"] == "ERC_FLOATING_INPUT"
+
+            exported = _payload(await client.call_tool("export_kicad_pcb", {}))
+            assert exported["ok"] is True
+            ast = parse_sexpr(Path(exported["data"]["output_path"]).read_text(encoding="utf-8"))
+            fps = _find_children(ast, "footprint")
+            assert {fp[1] for fp in fps} == {"Custom:LED_Big", "Package_TO_SOT_SMD:SOT-23-5"}
 
     asyncio.run(run())
 

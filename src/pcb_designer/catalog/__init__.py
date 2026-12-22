@@ -1,11 +1,13 @@
 """Parts catalog exports."""
 
 from .loader import (
+    CUSTOM_PARTS_FILENAME,
     DEFAULT_CATALOG_PATH,
     CatalogError,
     CatalogFile,
     CatalogPart,
     CourtyardSpec,
+    InvalidCatalogError,
     PadSpec,
     PartCatalog,
     UnknownPartIdError,
@@ -13,11 +15,13 @@ from .loader import (
 )
 
 __all__ = [
+    "CUSTOM_PARTS_FILENAME",
     "CatalogError",
     "CatalogFile",
     "CatalogPart",
     "CourtyardSpec",
     "DEFAULT_CATALOG_PATH",
+    "InvalidCatalogError",
     "PadSpec",
     "PartCatalog",
     "UnknownPartIdError",

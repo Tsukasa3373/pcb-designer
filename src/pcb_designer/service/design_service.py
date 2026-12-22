@@ -8,7 +8,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from pcb_designer.catalog.loader import PartCatalog, UnknownPartIdError
+from pcb_designer.catalog.loader import (
+    CUSTOM_PARTS_FILENAME,
+    InvalidCatalogError,
+    PartCatalog,
+    UnknownPartIdError,
+)
 from pcb_designer.exporter.kicad_pcb import (
     DEFAULT_ORIGIN_X_MM,
     DEFAULT_ORIGIN_Y_MM,
@@ -63,7 +68,15 @@ class PCBDesignService:
         origin_y_mm: float = DEFAULT_ORIGIN_Y_MM,
     ) -> None:
         self.project_manager = ProjectManager(project_dir)
-        self.catalog = catalog if catalog is not None else PartCatalog()
+        self.catalog = (
+            catalog
+            if catalog is not None
+            else PartCatalog(
+                custom_catalog_path=self.project_manager.project_dir
+                / CUSTOM_PARTS_FILENAME,
+                defer_custom_load=True,
+            )
+        )
         self.solver = PlacementSolver(catalog=self.catalog)
         self.exporter = KiCadPcbExporter(
             catalog=self.catalog,
@@ -147,6 +160,16 @@ class PCBDesignService:
     def _handle_exception(self, exc: Exception) -> dict[str, Any]:
         if isinstance(exc, ValidationError):
             return self._error(_validation_errors(exc))
+        if isinstance(exc, InvalidCatalogError):
+            return self._error(
+                [
+                    ErrorDetail(
+                        code="CUSTOM_CATALOG_INVALID",
+                        msg=str(exc),
+                        loc=CUSTOM_PARTS_FILENAME,
+                    )
+                ]
+            )
         if isinstance(exc, UnknownPartIdError):
             return self._error([ErrorDetail(code="UNKNOWN_PART_ID", msg=str(exc))])
         if isinstance(exc, PlacementError):
@@ -175,15 +198,18 @@ class PCBDesignService:
         raise exc
 
     def list_catalog_parts(self) -> dict[str, Any]:
-        """Return all available components defined in the parts catalog."""
-        parts = [part.model_dump() for part in self.catalog.list_parts()]
-        return ToolResponse(
-            ok=True,
-            data={"parts": parts, "count": len(parts)},
-            summary=self._safe_summary(),
-            warnings=[],
-            errors=[],
-        ).model_dump()
+        """Return all available components defined in the built-in and custom catalogs."""
+        try:
+            parts = [part.model_dump() for part in self.catalog.list_parts()]
+            return ToolResponse(
+                ok=True,
+                data={"parts": parts, "count": len(parts)},
+                summary=self._safe_summary(),
+                warnings=[],
+                errors=[],
+            ).model_dump()
+        except (InvalidCatalogError, OSError) as exc:
+            return self._handle_exception(exc)
 
     def create_project(
         self,
@@ -286,6 +312,7 @@ class PCBDesignService:
         except (
             ProjectNotLoadedError,
             UnknownPartIdError,
+            InvalidCatalogError,
             ValidationError,
             OSError,
         ) as exc:
@@ -537,7 +564,14 @@ class PCBDesignService:
             ir = self._require_ir()
             result = self.solver.solve(ir)
             return self._ok_with_ir(ir, data=result.model_dump())
-        except (ProjectNotLoadedError, PlacementError, ValidationError, OSError) as exc:
+        except (
+            ProjectNotLoadedError,
+            PlacementError,
+            UnknownPartIdError,
+            InvalidCatalogError,
+            ValidationError,
+            OSError,
+        ) as exc:
             return self._handle_exception(exc)
 
     def export_kicad_pcb(
@@ -583,6 +617,7 @@ class PCBDesignService:
             ProjectNotLoadedError,
             PlacementError,
             UnknownPartIdError,
+            InvalidCatalogError,
             ValidationError,
             OSError,
         ) as exc:
@@ -666,6 +701,7 @@ class PCBDesignService:
             ProjectNotLoadedError,
             PlacementError,
             UnknownPartIdError,
+            InvalidCatalogError,
             VerifierError,
             ValidationError,
             OSError,
@@ -712,6 +748,7 @@ class PCBDesignService:
             ProjectNotLoadedError,
             PlacementError,
             UnknownPartIdError,
+            InvalidCatalogError,
             VerifierError,
             ValidationError,
             OSError,
@@ -797,6 +834,7 @@ class PCBDesignService:
             ProjectNotLoadedError,
             PlacementError,
             UnknownPartIdError,
+            InvalidCatalogError,
             VerifierError,
             RouterError,
             ValidationError,
@@ -858,6 +896,7 @@ class PCBDesignService:
             ProjectNotLoadedError,
             PlacementError,
             UnknownPartIdError,
+            InvalidCatalogError,
             VerifierError,
             ValidationError,
             OSError,

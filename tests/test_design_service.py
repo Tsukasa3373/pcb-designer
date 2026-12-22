@@ -155,7 +155,7 @@ def test_cli_smoke_test(tmp_path: Path, capsys) -> None:
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is True
-    assert payload["data"]["count"] == 5
+    assert payload["data"]["count"] == 15
 
     assert cli_main(["--project-dir", str(tmp_path), "create-project", "cli_proj", "30", "20"]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
@@ -168,3 +168,155 @@ def test_cli_smoke_test(tmp_path: Path, capsys) -> None:
     assert cli_main(["--project-dir", str(tmp_path), "add-component", "LED_0603", "D1"]) == 1
     err_out = json.loads(capsys.readouterr().out)
     assert err_out["ok"] is False
+
+
+def test_simple_erc_detects_conflicts_undriven_power_and_floating_input(tmp_path: Path) -> None:
+    from pcb_designer.ir import BoardSpec, Component, Net, NetConnection, PinSpec, ProjectIR
+    from pcb_designer.service import analyze_ir
+
+    # 1. power_out conflict + signal output conflict + undriven power_in + unconnected/floating input
+    ir = ProjectIR(
+        project_name="erc_test",
+        board=BoardSpec(width_mm=40.0, height_mm=30.0),
+        components=[
+            Component(
+                ref="U1",
+                part_id="REG_A",
+                footprint="Test:Reg",
+                pins=[
+                    PinSpec(number="1", name="VIN", pin_type="power_in"),
+                    PinSpec(number="2", name="VOUT", pin_type="power_out"),
+                    PinSpec(number="3", name="OUT", pin_type="output"),
+                    PinSpec(number="4", name="IN_NC", pin_type="input"),
+                ],
+            ),
+            Component(
+                ref="U2",
+                part_id="REG_B",
+                footprint="Test:Reg",
+                pins=[
+                    PinSpec(number="1", name="VIN", pin_type="power_in"),
+                    PinSpec(number="2", name="VOUT", pin_type="power_out"),
+                    PinSpec(number="3", name="OUT", pin_type="output"),
+                    PinSpec(number="4", name="IN_FLOAT", pin_type="input"),
+                ],
+            ),
+        ],
+        nets=[
+            Net(
+                name="PWR_CONFLICT",
+                connections=[NetConnection(ref="U1", pin="2"), NetConnection(ref="U2", pin="2")],
+            ),
+            Net(
+                name="SIG_CONFLICT",
+                connections=[NetConnection(ref="U1", pin="3"), NetConnection(ref="U2", pin="3")],
+            ),
+            Net(
+                name="UNDRIVEN_VIN",
+                connections=[NetConnection(ref="U1", pin="1"), NetConnection(ref="U2", pin="1")],
+            ),
+            Net(
+                name="FLOATING_IN",
+                connections=[NetConnection(ref="U2", pin="4")],
+            ),
+        ],
+    )
+    summary, warnings = analyze_ir(ir)
+    assert summary.erc_error_count == 2
+    assert {e.code for e in summary.erc_errors} == {
+        "ERC_POWER_OUTPUT_CONFLICT",
+        "ERC_SIGNAL_OUTPUT_CONFLICT",
+    }
+    assert any("[ERC ERROR]" in w and "PWR_CONFLICT" in w for w in warnings)
+    assert any("[ERC ERROR]" in w and "SIG_CONFLICT" in w for w in warnings)
+
+    warn_codes = [w.code for w in summary.erc_warnings]
+    assert warn_codes.count("ERC_UNDRIVEN_POWER_IN") == 1
+    assert warn_codes.count("ERC_FLOATING_INPUT") == 2
+    assert any("[ERC WARNING]" in w and "UNDRIVEN_VIN" in w for w in warnings)
+    assert any("[ERC WARNING]" in w and "U1.4" in w for w in warnings)
+    assert any("[ERC WARNING]" in w and "U2.4" in w for w in warnings)
+
+    # 2. Clean wiring with SOT23_5_LDO driven by Header_1x02 and EN tied to VIN clears ERC errors/warnings
+    svc = PCBDesignService(tmp_path)
+    assert svc.create_project("erc_clean", 30.0, 20.0)["ok"] is True
+    assert svc.add_component("Header_1x02", "J1")["ok"] is True
+    assert svc.add_component("SOT23_5_LDO", "U1")["ok"] is True
+    assert svc.add_component("C_0402", "C1")["ok"] is True
+    assert svc.connect_net(
+        "VIN",
+        [{"ref": "J1", "pin": "1"}, {"ref": "U1", "pin": "1"}, {"ref": "U1", "pin": "3"}],
+    )["ok"] is True
+    assert svc.connect_net(
+        "GND",
+        [{"ref": "J1", "pin": "2"}, {"ref": "U1", "pin": "2"}, {"ref": "C1", "pin": "2"}],
+    )["ok"] is True
+    clean = svc.connect_net(
+        "V33",
+        [{"ref": "U1", "pin": "5"}, {"ref": "C1", "pin": "1"}],
+    )
+    assert clean["ok"] is True
+    assert clean["summary"]["erc_error_count"] == 0
+    assert clean["summary"]["erc_warning_count"] == 0
+
+
+def test_service_custom_parts_e2e_and_invalid_catalog_error(tmp_path: Path) -> None:
+    from pcb_designer.catalog import CUSTOM_PARTS_FILENAME
+    from pcb_designer.exporter import parse_sexpr
+
+    svc = PCBDesignService(tmp_path)
+    assert svc.create_project("custom_part_demo", 30.0, 20.0)["ok"] is True
+    assert svc.list_catalog_parts()["data"]["count"] == 15
+
+    # Drop custom_parts.json after service initialization
+    custom_path = tmp_path / CUSTOM_PARTS_FILENAME
+    custom_payload = {
+        "schema_version": "1.0",
+        "parts": [
+            {
+                "part_id": "My_Sensor_3P",
+                "category": "sensor",
+                "ref_prefix": "U",
+                "footprint": "Custom:My_Sensor_3P",
+                "default_value": "MY_SNS",
+                "pins": [
+                    {"number": "1", "name": "VCC", "pin_type": "power_in"},
+                    {"number": "2", "name": "GND", "pin_type": "power_in"},
+                    {"number": "3", "name": "OUT", "pin_type": "output"},
+                ],
+                "courtyard_mm": {"width": 6.0, "height": 4.0},
+                "pads": [
+                    {"number": "1", "x_mm": -1.8, "y_mm": 0.0, "width_mm": 1.2, "height_mm": 1.2, "pad_type": "thru_hole", "shape": "rect", "drill_mm": 0.7},
+                    {"number": "2", "x_mm": 0.0, "y_mm": 0.0, "width_mm": 1.2, "height_mm": 1.2, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 0.7},
+                    {"number": "3", "x_mm": 1.8, "y_mm": 0.0, "width_mm": 1.2, "height_mm": 1.2, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 0.7},
+                ],
+            }
+        ],
+    }
+    custom_path.write_text(json.dumps(custom_payload), encoding="utf-8")
+
+    listed = svc.list_catalog_parts()
+    assert listed["ok"] is True
+    assert listed["data"]["count"] == 16
+    assert any(p["part_id"] == "My_Sensor_3P" for p in listed["data"]["parts"])
+
+    assert svc.add_component("My_Sensor_3P", "U1")["ok"] is True
+    assert svc.add_component("Header_1x02", "J1")["ok"] is True
+    assert svc.connect_net("VCC", [{"ref": "J1", "pin": "1"}, {"ref": "U1", "pin": "1"}])["ok"] is True
+    assert svc.connect_net("GND", [{"ref": "J1", "pin": "2"}, {"ref": "U1", "pin": "2"}])["ok"] is True
+
+    exported = svc.export_kicad_pcb()
+    assert exported["ok"] is True
+    ast = parse_sexpr(Path(exported["data"]["output_path"]).read_text(encoding="utf-8"))
+    footprints = [node for node in ast[1:] if isinstance(node, list) and node and node[0] == "footprint"]
+    assert any(fp[1] == "Custom:My_Sensor_3P" for fp in footprints)
+
+    # Corrupt custom_parts.json yields structured CUSTOM_CATALOG_INVALID without crashing
+    import os
+
+    custom_path.write_text("{broken json", encoding="utf-8")
+    st = custom_path.stat()
+    os.utime(custom_path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    bad = svc.list_catalog_parts()
+    assert bad["ok"] is False
+    assert bad["errors"][0]["code"] == "CUSTOM_CATALOG_INVALID"

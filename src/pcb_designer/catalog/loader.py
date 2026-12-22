@@ -6,11 +6,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from pcb_designer.ir.schema import Component, PinSpec, StrictModel
 
 DEFAULT_CATALOG_PATH = Path(__file__).with_name("parts_catalog.json")
+CUSTOM_PARTS_FILENAME = "custom_parts.json"
 
 _GEOM_EPS = 1e-6
 
@@ -21,6 +22,10 @@ class CatalogError(Exception):
 
 class UnknownPartIdError(CatalogError):
     """Raised when a requested part_id does not exist in the catalog."""
+
+
+class InvalidCatalogError(CatalogError):
+    """Raised when a custom parts catalog file cannot be read or validated."""
 
 
 class CourtyardSpec(StrictModel):
@@ -141,32 +146,85 @@ class CatalogFile(StrictModel):
 
 
 class PartCatalog:
-    """In-memory access to validated catalog parts."""
+    """In-memory access to validated built-in and optional custom catalog parts."""
 
-    def __init__(self, catalog_path: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        catalog_path: Path | str | None = None,
+        custom_catalog_path: Path | str | None = None,
+        *,
+        defer_custom_load: bool = False,
+    ) -> None:
         self.catalog_path = (
             Path(catalog_path) if catalog_path is not None else DEFAULT_CATALOG_PATH
         )
         raw_json = self.catalog_path.read_text(encoding="utf-8")
         catalog_file = CatalogFile.model_validate_json(raw_json)
         self.schema_version = catalog_file.schema_version
-        self._parts: dict[str, CatalogPart] = {
+        self._base_parts: dict[str, CatalogPart] = {
             part.part_id: part for part in catalog_file.parts
         }
+        self.custom_catalog_path: Path | None = (
+            Path(custom_catalog_path) if custom_catalog_path is not None else None
+        )
+        self._custom_signature: tuple[bool, int, int] | None = None
+        self._parts: dict[str, CatalogPart] = dict(self._base_parts)
+
+        if not defer_custom_load:
+            self._refresh_if_needed()
+
+    def _refresh_if_needed(self) -> None:
+        if self.custom_catalog_path is None:
+            return
+
+        if not self.custom_catalog_path.exists():
+            sig = (False, 0, 0)
+            if sig != self._custom_signature:
+                self._parts = dict(self._base_parts)
+                self._custom_signature = sig
+            return
+
+        try:
+            stat = self.custom_catalog_path.stat()
+            sig = (True, stat.st_mtime_ns, stat.st_size)
+        except OSError as exc:
+            raise InvalidCatalogError(
+                f"Invalid custom parts catalog '{self.custom_catalog_path}': {exc}"
+            ) from exc
+
+        if sig == self._custom_signature:
+            return
+
+        try:
+            raw_custom = self.custom_catalog_path.read_text(encoding="utf-8")
+            custom_file = CatalogFile.model_validate_json(raw_custom)
+        except (ValidationError, ValueError, OSError) as exc:
+            raise InvalidCatalogError(
+                f"Invalid custom parts catalog '{self.custom_catalog_path}': {exc}"
+            ) from exc
+
+        merged = dict(self._base_parts)
+        for part in custom_file.parts:
+            merged[part.part_id] = part
+        self._parts = merged
+        self._custom_signature = sig
 
     def list_parts(self) -> list[CatalogPart]:
         """Return all catalog parts in definition order."""
+        self._refresh_if_needed()
         return list(self._parts.values())
 
     def part_ids(self) -> list[str]:
         """Return all available part_id strings."""
+        self._refresh_if_needed()
         return list(self._parts.keys())
 
     def get_part(self, part_id: str) -> CatalogPart:
         """Fetch a catalog part by ID or raise UnknownPartIdError."""
+        self._refresh_if_needed()
         key = part_id.strip()
         if key not in self._parts:
-            available = ", ".join(self.part_ids())
+            available = ", ".join(self._parts.keys())
             raise UnknownPartIdError(
                 f"Unknown part_id '{key}'. Available part_ids: {available}"
             )
@@ -174,6 +232,7 @@ class PartCatalog:
 
     def resolve_component_part(self, component: Component) -> CatalogPart:
         """Resolve physical catalog geometry for an IR Component."""
+        self._refresh_if_needed()
         if component.part_id in self._parts:
             return self._parts[component.part_id]
 

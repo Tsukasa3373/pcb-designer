@@ -236,3 +236,113 @@ def test_exporter_supports_four_layer_board(tmp_path: Path) -> None:
     assert layer_ids["In2.Cu"] == "6"
     assert layer_ids["Edge.Cuts"] == "25"
     assert layer_ids["F.CrtYd"] == "31"
+
+
+def test_silkscreen_outlines_and_polarity_pad_safe_for_all_catalog_parts(tmp_path: Path) -> None:
+    from pcb_designer.exporter.kicad_pcb import (
+        _point_to_box_distance,
+        _segment_to_box_distance,
+    )
+
+    catalog = PartCatalog()
+    parts = catalog.list_parts()
+    assert len(parts) == 15
+    exporter = KiCadPcbExporter(catalog=catalog)
+
+    for idx, part in enumerate(parts):
+        comp = catalog.instantiate_component(part.part_id, f"{part.ref_prefix}{idx + 1}")
+        board_w = max(25.0, part.courtyard_mm.width + 6.0)
+        board_h = max(25.0, part.courtyard_mm.height + 6.0)
+        ir = ProjectIR(
+            project_name=f"silk_{part.part_id}",
+            board=BoardSpec(width_mm=board_w, height_mm=board_h),
+            components=[comp],
+        )
+        placement = PlacementSolver(catalog=catalog).solve(ir)
+        text = exporter.build_pcb_text(ir, placement)
+        assert verify_parentheses_balanced(text) is True
+
+        ast = parse_sexpr(text)
+        fp = _find_children(ast, "footprint")[0]
+        silk_lines = [
+            node
+            for node in _find_children(fp, "fp_line")
+            if _find_child(node, "layer") == ["layer", "F.SilkS"]
+        ]
+        silk_circles = [
+            node
+            for node in _find_children(fp, "fp_circle")
+            if _find_child(node, "layer") == ["layer", "F.SilkS"]
+        ]
+        assert silk_lines or silk_circles, f"No F.SilkS graphics emitted for {part.part_id}"
+
+        half_w = part.courtyard_mm.width / 2.0
+        half_h = part.courtyard_mm.height / 2.0
+        pad_boxes = [
+            (
+                pad.x_mm - pad.width_mm / 2.0,
+                pad.y_mm - pad.height_mm / 2.0,
+                pad.x_mm + pad.width_mm / 2.0,
+                pad.y_mm + pad.height_mm / 2.0,
+            )
+            for pad in part.pads
+        ]
+
+        # Every silkscreen line stays inside courtyard and keeps >= 0.10mm clearance from all pads
+        for line in silk_lines:
+            start = _find_child(line, "start")
+            end = _find_child(line, "end")
+            stroke = _find_child(line, "stroke")
+            assert start is not None and end is not None and stroke is not None
+            assert _find_child(line, "uuid") is not None
+            w = float(_find_child(stroke, "width")[1])  # type: ignore[index]
+            p1 = (float(start[1]), float(start[2]))
+            p2 = (float(end[1]), float(end[2]))
+            for px, py in (p1, p2):
+                assert -half_w - 1e-4 <= px <= half_w + 1e-4, f"{part.part_id} silk X out of courtyard"
+                assert -half_h - 1e-4 <= py <= half_h + 1e-4, f"{part.part_id} silk Y out of courtyard"
+            for box in pad_boxes:
+                edge_dist = _segment_to_box_distance(p1, p2, box) - w / 2.0
+                assert edge_dist >= 0.10 - 1e-4, (
+                    f"{part.part_id} F.SilkS line too close to pad ({edge_dist:.4f}mm)"
+                )
+
+        # Every silkscreen circle uses KiCad 10 canonical (fill yes) and clears all pads
+        for circle in silk_circles:
+            center = _find_child(circle, "center")
+            end = _find_child(circle, "end")
+            stroke = _find_child(circle, "stroke")
+            assert center is not None and end is not None and stroke is not None
+            assert _find_child(circle, "fill") == ["fill", "yes"]
+            assert _find_child(circle, "uuid") is not None
+            cx, cy = float(center[1]), float(center[2])
+            ex, ey = float(end[1]), float(end[2])
+            radius = ((ex - cx) ** 2 + (ey - cy) ** 2) ** 0.5
+            w = float(_find_child(stroke, "width")[1])  # type: ignore[index]
+            outer_r = radius + w / 2.0
+            assert -half_w - 1e-4 <= cx - outer_r and cx + outer_r <= half_w + 1e-4
+            assert -half_h - 1e-4 <= cy - outer_r and cy + outer_r <= half_h + 1e-4
+            for box in pad_boxes:
+                edge_dist = _point_to_box_distance(cx, cy, box) - outer_r
+                assert edge_dist >= 0.10 - 1e-4, (
+                    f"{part.part_id} F.SilkS pin-1 dot too close to pad ({edge_dist:.4f}mm)"
+                )
+
+        # Specific polarity / pin-1 marker checks
+        if part.part_id in ("LED_0603", "LED_0402", "Diode_SOD323"):
+            assert len(silk_lines) >= 3, f"{part.part_id} missing cathode bar"
+            assert any(
+                abs(float(_find_child(line, "start")[1]) - float(_find_child(line, "end")[1])) < 1e-6  # type: ignore[index]
+                for line in silk_lines
+            ), f"{part.part_id} missing vertical cathode polarity bar"
+        elif part.part_id in ("SOT23_3_MOSFET", "SOT23_5_LDO", "XIAO_Module", "JST_PH_1x02", "Tactile_Switch_SMD"):
+            assert len(silk_circles) == 1, f"{part.part_id} expected filled pin-1 fp_circle"
+        elif part.part_id in ("Header_1x02", "Header_1x04", "Header_1x06"):
+            # Compact header gets diagonal corner chamfer near pin 1
+            assert any(
+                abs(float(_find_child(line, "start")[1]) - float(_find_child(line, "end")[1])) > 0.1  # type: ignore[index]
+                and abs(float(_find_child(line, "start")[2]) - float(_find_child(line, "end")[2])) > 0.1  # type: ignore[index]
+                for line in silk_lines
+            ), f"{part.part_id} missing pin-1 corner chamfer"
+        elif part.part_id in ("R_0603", "C_0603", "R_0402", "C_0402"):
+            assert len(silk_lines) == 2, f"{part.part_id} expected 2 horizontal silkscreen lines"

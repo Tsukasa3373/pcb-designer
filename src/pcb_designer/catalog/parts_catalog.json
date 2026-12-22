@@ -109,6 +109,200 @@
         {"number": "13", "x_mm": 7.62, "y_mm": -5.08, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
         {"number": "14", "x_mm": 7.62, "y_mm": -7.62, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0}
       ]
+    },
+    {
+      "part_id": "R_0402",
+      "category": "resistor",
+      "ref_prefix": "R",
+      "footprint": "Resistor_SMD:R_0402_1005Metric",
+      "default_value": "10k",
+      "description": "SMD resistor 0402 (1005 metric)",
+      "pins": [
+        {"number": "1", "name": "1", "pin_type": "passive"},
+        {"number": "2", "name": "2", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.08, "height": 1.2},
+      "pads": [
+        {"number": "1", "x_mm": -0.48, "y_mm": 0.0, "width_mm": 0.54, "height_mm": 0.64, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 0.48, "y_mm": 0.0, "width_mm": 0.54, "height_mm": 0.64, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "C_0402",
+      "category": "capacitor",
+      "ref_prefix": "C",
+      "footprint": "Capacitor_SMD:C_0402_1005Metric",
+      "default_value": "100nF",
+      "description": "SMD ceramic capacitor 0402 (1005 metric)",
+      "pins": [
+        {"number": "1", "name": "1", "pin_type": "passive"},
+        {"number": "2", "name": "2", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.08, "height": 1.2},
+      "pads": [
+        {"number": "1", "x_mm": -0.48, "y_mm": 0.0, "width_mm": 0.54, "height_mm": 0.64, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 0.48, "y_mm": 0.0, "width_mm": 0.54, "height_mm": 0.64, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "LED_0402",
+      "category": "led",
+      "ref_prefix": "D",
+      "footprint": "LED_SMD:LED_0402_1005Metric",
+      "default_value": "RED",
+      "description": "SMD LED 0402 (pin 1: Anode, pin 2: Cathode)",
+      "pins": [
+        {"number": "1", "name": "Anode", "pin_type": "passive"},
+        {"number": "2", "name": "Cathode", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.08, "height": 1.2},
+      "pads": [
+        {"number": "1", "x_mm": -0.48, "y_mm": 0.0, "width_mm": 0.54, "height_mm": 0.64, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 0.48, "y_mm": 0.0, "width_mm": 0.54, "height_mm": 0.64, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "Diode_SOD323",
+      "category": "diode",
+      "ref_prefix": "D",
+      "footprint": "Diode_SMD:D_SOD-323",
+      "default_value": "1N4148WS",
+      "description": "SMD switching diode SOD-323 (pin 1: Cathode, pin 2: Anode)",
+      "pins": [
+        {"number": "1", "name": "Cathode", "pin_type": "passive"},
+        {"number": "2", "name": "Anode", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 3.4, "height": 1.8},
+      "pads": [
+        {"number": "1", "x_mm": -1.1, "y_mm": 0.0, "width_mm": 0.6, "height_mm": 0.65, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": 1.1, "y_mm": 0.0, "width_mm": 0.6, "height_mm": 0.65, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "Header_1x04",
+      "category": "connector",
+      "ref_prefix": "J",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+      "default_value": "CONN_01x04",
+      "description": "4-pin 2.54mm pitch header",
+      "pins": [
+        {"number": "1", "name": "Pin_1", "pin_type": "passive"},
+        {"number": "2", "name": "Pin_2", "pin_type": "passive"},
+        {"number": "3", "name": "Pin_3", "pin_type": "passive"},
+        {"number": "4", "name": "Pin_4", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.6, "height": 10.18},
+      "pads": [
+        {"number": "1", "x_mm": 0.0, "y_mm": -3.81, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "rect", "drill_mm": 1.0},
+        {"number": "2", "x_mm": 0.0, "y_mm": -1.27, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "3", "x_mm": 0.0, "y_mm": 1.27, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "4", "x_mm": 0.0, "y_mm": 3.81, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0}
+      ]
+    },
+    {
+      "part_id": "Header_1x06",
+      "category": "connector",
+      "ref_prefix": "J",
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+      "default_value": "CONN_01x06",
+      "description": "6-pin 2.54mm pitch header",
+      "pins": [
+        {"number": "1", "name": "Pin_1", "pin_type": "passive"},
+        {"number": "2", "name": "Pin_2", "pin_type": "passive"},
+        {"number": "3", "name": "Pin_3", "pin_type": "passive"},
+        {"number": "4", "name": "Pin_4", "pin_type": "passive"},
+        {"number": "5", "name": "Pin_5", "pin_type": "passive"},
+        {"number": "6", "name": "Pin_6", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 2.6, "height": 15.26},
+      "pads": [
+        {"number": "1", "x_mm": 0.0, "y_mm": -6.35, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "rect", "drill_mm": 1.0},
+        {"number": "2", "x_mm": 0.0, "y_mm": -3.81, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "3", "x_mm": 0.0, "y_mm": -1.27, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "4", "x_mm": 0.0, "y_mm": 1.27, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "5", "x_mm": 0.0, "y_mm": 3.81, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0},
+        {"number": "6", "x_mm": 0.0, "y_mm": 6.35, "width_mm": 1.7, "height_mm": 1.7, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 1.0}
+      ]
+    },
+    {
+      "part_id": "JST_PH_1x02",
+      "category": "connector",
+      "ref_prefix": "J",
+      "footprint": "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical",
+      "default_value": "JST_PH_2P",
+      "description": "JST PH 2-pin 2.0mm pitch vertical shrouded header",
+      "pins": [
+        {"number": "1", "name": "Pin_1", "pin_type": "passive"},
+        {"number": "2", "name": "Pin_2", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 6.4, "height": 5.0},
+      "pads": [
+        {"number": "1", "x_mm": -1.0, "y_mm": 0.0, "width_mm": 1.4, "height_mm": 1.4, "pad_type": "thru_hole", "shape": "rect", "drill_mm": 0.75},
+        {"number": "2", "x_mm": 1.0, "y_mm": 0.0, "width_mm": 1.4, "height_mm": 1.4, "pad_type": "thru_hole", "shape": "circle", "drill_mm": 0.75}
+      ]
+    },
+    {
+      "part_id": "Tactile_Switch_SMD",
+      "category": "switch",
+      "ref_prefix": "SW",
+      "footprint": "Button_Switch_SMD:SW_SPST_TL3342",
+      "default_value": "SW_Push",
+      "description": "SMD tactile pushbutton switch 6x6mm (4-pin)",
+      "pins": [
+        {"number": "1", "name": "1", "pin_type": "passive"},
+        {"number": "2", "name": "2", "pin_type": "passive"},
+        {"number": "3", "name": "3", "pin_type": "passive"},
+        {"number": "4", "name": "4", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 8.6, "height": 6.6},
+      "pads": [
+        {"number": "1", "x_mm": -3.1, "y_mm": -2.25, "width_mm": 1.6, "height_mm": 1.2, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": -3.1, "y_mm": 2.25, "width_mm": 1.6, "height_mm": 1.2, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "3", "x_mm": 3.1, "y_mm": 2.25, "width_mm": 1.6, "height_mm": 1.2, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "4", "x_mm": 3.1, "y_mm": -2.25, "width_mm": 1.6, "height_mm": 1.2, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "SOT23_3_MOSFET",
+      "category": "transistor",
+      "ref_prefix": "Q",
+      "footprint": "Package_TO_SOT_SMD:SOT-23",
+      "default_value": "2N7002",
+      "description": "N-channel MOSFET in SOT-23-3 (1:G, 2:S, 3:D)",
+      "pins": [
+        {"number": "1", "name": "G", "pin_type": "input"},
+        {"number": "2", "name": "S", "pin_type": "passive"},
+        {"number": "3", "name": "D", "pin_type": "passive"}
+      ],
+      "courtyard_mm": {"width": 4.2, "height": 3.4},
+      "pads": [
+        {"number": "1", "x_mm": -1.1, "y_mm": -0.95, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": -1.1, "y_mm": 0.95, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "3", "x_mm": 1.1, "y_mm": 0.0, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"}
+      ]
+    },
+    {
+      "part_id": "SOT23_5_LDO",
+      "category": "regulator",
+      "ref_prefix": "U",
+      "footprint": "Package_TO_SOT_SMD:SOT-23-5",
+      "default_value": "AP2112K-3.3",
+      "description": "3.3V LDO voltage regulator in SOT-23-5 (1:VIN, 2:GND, 3:EN, 4:NC, 5:VOUT)",
+      "pins": [
+        {"number": "1", "name": "VIN", "pin_type": "power_in"},
+        {"number": "2", "name": "GND", "pin_type": "power_in"},
+        {"number": "3", "name": "EN", "pin_type": "input"},
+        {"number": "4", "name": "NC", "pin_type": "unspecified"},
+        {"number": "5", "name": "VOUT", "pin_type": "power_out"}
+      ],
+      "courtyard_mm": {"width": 4.2, "height": 3.4},
+      "pads": [
+        {"number": "1", "x_mm": -1.1, "y_mm": -0.95, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "2", "x_mm": -1.1, "y_mm": 0.0, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "3", "x_mm": -1.1, "y_mm": 0.95, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "4", "x_mm": 1.1, "y_mm": 0.95, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"},
+        {"number": "5", "x_mm": 1.1, "y_mm": -0.95, "width_mm": 1.1, "height_mm": 0.6, "pad_type": "smd", "shape": "roundrect"}
+      ]
     }
   ]
 }

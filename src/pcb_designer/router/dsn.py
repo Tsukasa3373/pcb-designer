@@ -156,7 +156,7 @@ class SpecctraDsnExporter:
             comp_group: list[Any] = [Sym("component"), image_key]
             for ref, _, placed in entries:
                 side_kw = Sym("front") if placed.layer == "F.Cu" else Sym("back")
-                dsn_rot = fmt_num((-placed.rotation_deg) % 360.0)
+                dsn_rot = fmt_num(placed.rotation_deg % 360.0)
                 comp_group.append(
                     [
                         Sym("place"),
