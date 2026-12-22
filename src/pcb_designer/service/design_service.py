@@ -9,7 +9,11 @@ from typing import Any
 from pydantic import ValidationError
 
 from pcb_designer.catalog.loader import PartCatalog, UnknownPartIdError
-from pcb_designer.exporter.kicad_pcb import KiCadPcbExporter
+from pcb_designer.exporter.kicad_pcb import (
+    DEFAULT_ORIGIN_X_MM,
+    DEFAULT_ORIGIN_Y_MM,
+    KiCadPcbExporter,
+)
 from pcb_designer.ir.schema import (
     BoardSpec,
     NetConnection,
@@ -55,11 +59,17 @@ class PCBDesignService:
         catalog: PartCatalog | None = None,
         cli_runner: KiCadCliRunner | None = None,
         freerouting_runner: FreeroutingRunner | None = None,
+        origin_x_mm: float = DEFAULT_ORIGIN_X_MM,
+        origin_y_mm: float = DEFAULT_ORIGIN_Y_MM,
     ) -> None:
         self.project_manager = ProjectManager(project_dir)
         self.catalog = catalog if catalog is not None else PartCatalog()
         self.solver = PlacementSolver(catalog=self.catalog)
-        self.exporter = KiCadPcbExporter(catalog=self.catalog)
+        self.exporter = KiCadPcbExporter(
+            catalog=self.catalog,
+            origin_x_mm=origin_x_mm,
+            origin_y_mm=origin_y_mm,
+        )
         self.cli_runner = cli_runner if cli_runner is not None else KiCadCliRunner()
         self.drc_verifier = DrcVerifier(cli_runner=self.cli_runner)
         self.preview_renderer = BoardPreviewRenderer(cli_runner=self.cli_runner)
@@ -68,8 +78,16 @@ class PCBDesignService:
             if freerouting_runner is not None
             else FreeroutingRunner()
         )
-        self.dsn_exporter = SpecctraDsnExporter(catalog=self.catalog)
-        self.ses_importer = SpecctraSesImporter()
+        self.dsn_exporter = SpecctraDsnExporter(
+            catalog=self.catalog,
+            origin_x_mm=origin_x_mm,
+            origin_y_mm=origin_y_mm,
+        )
+        self.ses_importer = SpecctraSesImporter(
+            origin_x_mm=origin_x_mm,
+            origin_y_mm=origin_y_mm,
+            dsn_includes_origin=True,
+        )
         self.packager = ManufacturingPackager(cli_runner=self.cli_runner)
 
         # Automatically load an existing project_ir.json on initialization so restarts
@@ -551,6 +569,10 @@ class PCBDesignService:
                     "output_path": str(written),
                     "footprint_count": len(ir.components),
                     "net_count": len(ir.nets),
+                    "board_origin_mm": {
+                        "x_mm": self.exporter.origin_x_mm,
+                        "y_mm": self.exporter.origin_y_mm,
+                    },
                     "placements": {
                         ref: placed.model_dump()
                         for ref, placed in placement.placements.items()
@@ -765,6 +787,7 @@ class PCBDesignService:
                 ses_path,
                 routed_pcb,
                 project_name=ir.project_name,
+                valid_nets={net.name for net in ir.nets},
             )
             return self._ok_with_ir(
                 ir,

@@ -8,6 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from pcb_designer.catalog.loader import PadSpec, PartCatalog
+from pcb_designer.exporter.kicad_pcb import (
+    DEFAULT_ORIGIN_X_MM,
+    DEFAULT_ORIGIN_Y_MM,
+)
 from pcb_designer.exporter.sexpr import (
     Sym,
     fmt_num,
@@ -75,14 +79,25 @@ def _pad_shape_node(pad: PadSpec, layer_name: str) -> list[Any]:
 class SpecctraDsnExporter:
     """Compile ProjectIR + PlacementResult into a self-contained Specctra .dsn file."""
 
-    def __init__(self, catalog: PartCatalog | None = None) -> None:
+    def __init__(
+        self,
+        catalog: PartCatalog | None = None,
+        origin_x_mm: float = DEFAULT_ORIGIN_X_MM,
+        origin_y_mm: float = DEFAULT_ORIGIN_Y_MM,
+    ) -> None:
         self.catalog = catalog if catalog is not None else PartCatalog()
+        self.origin_x_mm = float(origin_x_mm)
+        self.origin_y_mm = float(origin_y_mm)
 
     def build_dsn_text(self, ir: ProjectIR, placement: PlacementResult) -> str:
         """Build deterministic Specctra DSN text with KiCad (+Y down) -> Specctra (+Y up)."""
         copper_layers = _copper_layers(ir.board.layers)
-        w_um = _mm_to_um(ir.board.width_mm)
-        neg_h_um = _mm_to_um(-ir.board.height_mm)
+        ox = self.origin_x_mm
+        oy = self.origin_y_mm
+        x0_um = _mm_to_um(ox)
+        x1_um = _mm_to_um(ox + ir.board.width_mm)
+        y0_um = _mm_to_um(-oy)
+        y1_um = _mm_to_um(-(oy + ir.board.height_mm))
 
         parser_node: list[Any] = [
             Sym("parser"),
@@ -100,16 +115,16 @@ class SpecctraDsnExporter:
                     Sym("path"),
                     Sym("pcb"),
                     0,
-                    0,
-                    0,
-                    w_um,
-                    0,
-                    w_um,
-                    neg_h_um,
-                    0,
-                    neg_h_um,
-                    0,
-                    0,
+                    x0_um,
+                    y0_um,
+                    x1_um,
+                    y0_um,
+                    x1_um,
+                    y1_um,
+                    x0_um,
+                    y1_um,
+                    x0_um,
+                    y0_um,
                 ],
             ]
         )
@@ -146,8 +161,8 @@ class SpecctraDsnExporter:
                     [
                         Sym("place"),
                         ref,
-                        _mm_to_um(placed.x_mm),
-                        _mm_to_um(-placed.y_mm),
+                        _mm_to_um(placed.x_mm + ox),
+                        _mm_to_um(-(placed.y_mm + oy)),
                         side_kw,
                         dsn_rot,
                     ]

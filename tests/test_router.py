@@ -1,22 +1,24 @@
-"""Unit, mock-Freerouting, kiutils-parse, and conditional real tests for Phase 5 router."""
+"""Unit, mock-Freerouting, parse_sexpr, and conditional real tests for Phase 5 router."""
 
 from __future__ import annotations
 
 import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
-from kiutils.board import Board
-from kiutils.items.brditems import Segment, Via
 
 from pcb_designer.exporter import (
+    DEFAULT_ORIGIN_X_MM,
+    DEFAULT_ORIGIN_Y_MM,
     KiCadPcbExporter,
     parse_sexpr,
     verify_parentheses_balanced,
 )
 from pcb_designer.router import (
     FreeroutingRunner,
+    RouterError,
     SpecctraDsnExporter,
     SpecctraSesImporter,
 )
@@ -24,12 +26,13 @@ from pcb_designer.service import PCBDesignService
 from pcb_designer.solver import PlacementSolver
 from pcb_designer.verifier import KiCadCliRunner
 
+# Coordinates in (resolution um 10) already shifted by (100, 80) mm -> e.g. (110, 90) mm
 _SAMPLE_SES = """(session "router_demo.ses"
   (base_design "router_demo.dsn")
   (placement
     (resolution um 10)
     (component "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
-      (place J1 100000 -100000 front 0)
+      (place J1 1100000 -900000 front 0)
     )
   )
   (was_is
@@ -51,22 +54,53 @@ _SAMPLE_SES = """(session "router_demo.ses"
     (network_out
       (net VCC
         (wire
-          (path F.Cu 4500 100000 -100000 140000 -100000 140000 -120000)
+          (path F.Cu 4500 1100000 -900000 1140000 -900000 1140000 -920000)
         )
-        (via "Via_600_300_um" 140000 -120000)
+        (via "Via_600_300_um" 1140000 -920000)
         (wire
-          (path B.Cu 2500 140000 -120000 180000 -120000)
+          (path B.Cu 2500 1140000 -920000 1180000 -920000)
         )
       )
       (net N_LED
         (wire
-          (path F.Cu 2500 150000 -100000 175000 -100000)
+          (path F.Cu 2500 1150000 -900000 1175000 -900000)
         )
       )
     )
   )
 )
 """
+
+# Board-local (0, 0) coordinates -> shifted by (100, 80) when dsn_includes_origin=False
+_LOCAL_SAMPLE_SES = """(session "router_demo.ses"
+  (base_design "router_demo.dsn")
+  (routes
+    (resolution um 10)
+    (network_out
+      (net VCC
+        (wire
+          (path F.Cu 4500 100000 -100000 140000 -100000)
+        )
+      )
+    )
+  )
+)
+"""
+
+
+def _find_child(node: list[Any], keyword: str) -> list[Any] | None:
+    for item in node[1:]:
+        if isinstance(item, list) and item and item[0] == keyword:
+            return item
+    return None
+
+
+def _find_children(node: list[Any], keyword: str) -> list[list[Any]]:
+    return [
+        item
+        for item in node[1:]
+        if isinstance(item, list) and item and item[0] == keyword
+    ]
 
 
 def _write_fake_freerouting(target_path: Path, *, mode: str = "ok") -> Path:
@@ -133,8 +167,8 @@ def test_dsn_exporter_reflects_boundary_nets_pads_and_trace_width(tmp_path: Path
     assert dsn1 == dsn2
     assert verify_parentheses_balanced(dsn1) is True
 
-    # Specctra Y-inverted boundary (30mm x -20mm in um)
-    assert "(path pcb 0 0 0 30000 0 30000 -20000 0 -20000 0 0)" in dsn1
+    # Specctra Y-inverted boundary shifted by (100, 80) mm in um
+    assert "(path pcb 0 100000 -80000 130000 -80000 130000 -100000 100000 -100000 100000 -80000)" in dsn1
     assert '(net "VCC"' in dsn1
     assert "(pins J1-1 R1-1)" in dsn1
     assert '(net "N_LED"' in dsn1
@@ -146,12 +180,25 @@ def test_dsn_exporter_reflects_boundary_nets_pads_and_trace_width(tmp_path: Path
     assert "(clearance 250)" in dsn1
     assert '(class "Default" "N_LED" "GND"' in dsn1
 
-    # Parseable via parse_sexpr
+    # Parseable via parse_sexpr and component placements match (placed + origin)
     ast = parse_sexpr(dsn1)
     assert ast[0] == "pcb"
+    placement_node = _find_child(ast, "placement")
+    assert placement_node is not None
+    dsn_places: dict[str, tuple[float, float]] = {}
+    for comp_group in _find_children(placement_node, "component"):
+        for place in _find_children(comp_group, "place"):
+            dsn_places[place[1]] = (float(place[2]), float(place[3]))
+    for ref, placed in placement.placements.items():
+        assert dsn_places[ref] == pytest.approx(
+            (
+                (placed.x_mm + DEFAULT_ORIGIN_X_MM) * 1000.0,
+                -(placed.y_mm + DEFAULT_ORIGIN_Y_MM) * 1000.0,
+            )
+        )
 
 
-def test_ses_importer_merges_segments_and_vias_parseable_by_kiutils(tmp_path: Path) -> None:
+def test_ses_importer_merges_segments_and_vias_kicad10(tmp_path: Path) -> None:
     svc = _build_demo_service(tmp_path)
     ir = svc.project_manager.load()
     placement = PlacementSolver().solve(ir)
@@ -170,8 +217,9 @@ def test_ses_importer_merges_segments_and_vias_parseable_by_kiutils(tmp_path: Pa
 
     routed_text = (tmp_path / "routed.kicad_pcb").read_text(encoding="utf-8")
     assert verify_parentheses_balanced(routed_text) is True
+    assert "(tstamp " not in routed_text
 
-    # Re-merging onto already-routed PCB is idempotent (strips prior segments/vias)
+    # Re-merging onto already-routed PCB is idempotent (strips prior segments/vias/embedded_fonts)
     summary2 = importer.merge_into_pcb(
         tmp_path / "routed.kicad_pcb",
         ses_file,
@@ -182,26 +230,61 @@ def test_ses_importer_merges_segments_and_vias_parseable_by_kiutils(tmp_path: Pa
     assert summary2.via_count == 1
     assert (tmp_path / "routed_twice.kicad_pcb").read_text(encoding="utf-8") == routed_text
 
-    # Third-party kiutils parser check
-    board = Board.from_file(str(tmp_path / "routed.kicad_pcb"))
-    segments = [item for item in board.traceItems if isinstance(item, Segment)]
-    vias = [item for item in board.traceItems if isinstance(item, Via)]
+    # KiCad 10 S-expression AST check
+    ast = parse_sexpr(routed_text)
+    assert ast[-1] == ["embedded_fonts", "no"]
+    segments = _find_children(ast, "segment")
+    vias = _find_children(ast, "via")
     assert len(segments) == 4
     assert len(vias) == 1
 
-    # Confirm Y-axis inverted back to KiCad (+Y down) and VCC net_id == 1
+    # Confirm Y-axis inverted back to KiCad (+Y down) and string net "VCC" + uuid
     vcc_seg = segments[0]
-    assert vcc_seg.layer == "F.Cu"
-    assert vcc_seg.width == pytest.approx(0.45)
-    assert (vcc_seg.start.X, vcc_seg.start.Y) == pytest.approx((10.0, 10.0))
-    assert (vcc_seg.end.X, vcc_seg.end.Y) == pytest.approx((14.0, 10.0))
-    assert vcc_seg.net == 1
+    assert _find_child(vcc_seg, "layer") == ["layer", "F.Cu"]
+    assert _find_child(vcc_seg, "width") == ["width", "0.45"]
+    start = _find_child(vcc_seg, "start")
+    end = _find_child(vcc_seg, "end")
+    assert start is not None and end is not None
+    assert (float(start[1]), float(start[2])) == pytest.approx((110.0, 90.0))
+    assert (float(end[1]), float(end[2])) == pytest.approx((114.0, 90.0))
+    assert _find_child(vcc_seg, "net") == ["net", "VCC"]
+    assert _find_child(vcc_seg, "uuid") is not None
 
     vcc_via = vias[0]
-    assert (vcc_via.position.X, vcc_via.position.Y) == pytest.approx((14.0, 12.0))
-    assert vcc_via.size == pytest.approx(0.6)
-    assert vcc_via.drill == pytest.approx(0.3)
-    assert vcc_via.net == 1
+    at_node = _find_child(vcc_via, "at")
+    assert at_node is not None
+    assert (float(at_node[1]), float(at_node[2])) == pytest.approx((114.0, 92.0))
+    assert _find_child(vcc_via, "size") == ["size", "0.6"]
+    assert _find_child(vcc_via, "drill") == ["drill", "0.3"]
+    assert _find_child(vcc_via, "net") == ["net", "VCC"]
+    assert _find_child(vcc_via, "uuid") is not None
+
+    # Local-origin SES shifted when dsn_includes_origin=False
+    local_ses = tmp_path / "local.ses"
+    local_ses.write_text(_LOCAL_SAMPLE_SES, encoding="utf-8")
+    local_importer = SpecctraSesImporter(dsn_includes_origin=False)
+    local_importer.merge_into_pcb(
+        unrouted_pcb, local_ses, tmp_path / "routed_local.kicad_pcb", project_name="router_demo"
+    )
+    local_ast = parse_sexpr((tmp_path / "routed_local.kicad_pcb").read_text(encoding="utf-8"))
+    local_seg = _find_children(local_ast, "segment")[0]
+    ls = _find_child(local_seg, "start")
+    le = _find_child(local_seg, "end")
+    assert ls is not None and le is not None
+    assert (float(ls[1]), float(ls[2])) == pytest.approx((110.0, 90.0))
+    assert (float(le[1]), float(le[2])) == pytest.approx((114.0, 90.0))
+
+    # Unknown net in SES raises RouterError(UNKNOWN_SES_NET)
+    bad_ses = tmp_path / "bad.ses"
+    bad_ses.write_text(
+        _LOCAL_SAMPLE_SES.replace("(net VCC", "(net UNKNOWN_NET"),
+        encoding="utf-8",
+    )
+    with pytest.raises(RouterError) as exc_info:
+        importer.merge_into_pcb(
+            unrouted_pcb, bad_ses, tmp_path / "bad_out.kicad_pcb", project_name="router_demo"
+        )
+    assert exc_info.value.code == "UNKNOWN_SES_NET"
 
 
 def test_autoroute_pcb_with_mock_freerouting_and_errors(
@@ -230,8 +313,9 @@ def test_autoroute_pcb_with_mock_freerouting_and_errors(
     assert Path(ok_res["data"]["ses_path"]).is_file()
     routed_pcb = Path(ok_res["data"]["output_path"])
     assert routed_pcb.is_file()
-    board = Board.from_file(str(routed_pcb))
-    assert len(board.traceItems) == 5
+    ast = parse_sexpr(routed_pcb.read_text(encoding="utf-8"))
+    assert len(_find_children(ast, "segment")) == 4
+    assert len(_find_children(ast, "via")) == 1
 
     # Failure with multi-line stderr -> concise single-line error
     fail_fr = _write_fake_freerouting(tmp_path / "fail_fr.py", mode="fail")
@@ -263,8 +347,8 @@ def test_real_freerouting_autoroute_integration(tmp_path: Path) -> None:
     assert res["ok"] is True
     routed_path = Path(res["data"]["output_path"])
     assert routed_path.is_file()
-    board = Board.from_file(str(routed_path))
-    assert len(board.traceItems) > 0
+    ast = parse_sexpr(routed_path.read_text(encoding="utf-8"))
+    assert len(_find_children(ast, "segment")) + len(_find_children(ast, "via")) > 0
     if KiCadCliRunner().is_available():
         drc = svc.run_drc(pcb_path=routed_path, auto_export=False)
         assert drc["ok"] is True

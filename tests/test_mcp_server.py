@@ -6,10 +6,16 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastmcp import Client
-from kiutils.board import Board
 
-from pcb_designer.exporter import verify_parentheses_balanced
+from pcb_designer.exporter import (
+    DEFAULT_ORIGIN_X_MM,
+    DEFAULT_ORIGIN_Y_MM,
+    KICAD10_FORMAT_VERSION,
+    parse_sexpr,
+    verify_parentheses_balanced,
+)
 from pcb_designer.mcp_server import create_mcp_server
 from pcb_designer.state import ProjectManager
 
@@ -32,6 +38,21 @@ EXPECTED_TOOLS = {
     "autoroute_pcb",
     "export_manufacturing_package",
 }
+
+
+def _find_child(node: list[Any], keyword: str) -> list[Any] | None:
+    for item in node[1:]:
+        if isinstance(item, list) and item and item[0] == keyword:
+            return item
+    return None
+
+
+def _find_children(node: list[Any], keyword: str) -> list[list[Any]]:
+    return [
+        item
+        for item in node[1:]
+        if isinstance(item, list) and item and item[0] == keyword
+    ]
 
 
 def _payload(result: Any) -> dict[str, Any]:
@@ -386,14 +407,35 @@ def test_mcp_solve_placement_export_and_errors(tmp_path: Path) -> None:
 
             exported = _payload(await client.call_tool("export_kicad_pcb", {}))
             assert exported["ok"] is True
+            assert exported["data"]["board_origin_mm"] == {
+                "x_mm": DEFAULT_ORIGIN_X_MM,
+                "y_mm": DEFAULT_ORIGIN_Y_MM,
+            }
             pcb_path = Path(exported["data"]["output_path"])
             assert pcb_path.exists()
             text = pcb_path.read_text(encoding="utf-8")
             assert verify_parentheses_balanced(text) is True
 
-            board = Board.from_file(str(pcb_path))
-            assert len(board.footprints) == 3
-            assert {net.name for net in board.nets} == {"", "VCC", "N_LED", "GND"}
+            ast = parse_sexpr(text)
+            assert _find_child(ast, "version") == ["version", str(KICAD10_FORMAT_VERSION)]
+            footprints = _find_children(ast, "footprint")
+            assert len(footprints) == 3
+            pad_nets: set[str] = set()
+            for fp in footprints:
+                ref = next(p[2] for p in _find_children(fp, "property") if p[1] == "Reference")
+                at_node = _find_child(fp, "at")
+                assert at_node is not None
+                assert (float(at_node[1]), float(at_node[2])) == pytest.approx(
+                    (
+                        placements[ref]["x_mm"] + DEFAULT_ORIGIN_X_MM,
+                        placements[ref]["y_mm"] + DEFAULT_ORIGIN_Y_MM,
+                    )
+                )
+                for pad in _find_children(fp, "pad"):
+                    net_node = _find_child(pad, "net")
+                    if net_node is not None:
+                        pad_nets.add(net_node[1])
+            assert pad_nets == {"VCC", "N_LED", "GND"}
 
             # Save checkpoint before introducing unfeasible states
             cp = _payload(
@@ -601,7 +643,7 @@ def test_mcp_autoroute_and_manufacturing_package_e2e(
             assert miss_fr["ok"] is False
             assert miss_fr["errors"][0]["code"] == "FREEROUTING_NOT_FOUND"
 
-            # Working mock freerouting -> routed PCB parsed via kiutils
+            # Working mock freerouting -> routed PCB parsed via parse_sexpr
             fake_fr = _write_fake_freerouting(tmp_path / "fake_fr.py", mode="ok")
             monkeypatch.setenv("FREEROUTING_CMD", str(fake_fr))
             routed = _payload(await client.call_tool("autoroute_pcb", {"auto_export": True}))
@@ -610,7 +652,9 @@ def test_mcp_autoroute_and_manufacturing_package_e2e(
             assert routed["data"]["via_count"] == 1
             routed_path = Path(routed["data"]["output_path"])
             assert routed_path.is_file()
-            assert len(Board.from_file(str(routed_path)).traceItems) == 5
+            routed_ast = parse_sexpr(routed_path.read_text(encoding="utf-8"))
+            assert len(_find_children(routed_ast, "segment")) == 4
+            assert len(_find_children(routed_ast, "via")) == 1
 
             # Manufacturing without kicad-cli (include_gerbers=False)
             monkeypatch.setenv("KICAD_CLI_PATH", str(tmp_path / "no_kicad_cli"))

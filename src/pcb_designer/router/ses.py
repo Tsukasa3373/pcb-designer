@@ -7,6 +7,10 @@ from typing import Any
 
 from pydantic import Field
 
+from pcb_designer.exporter.kicad_pcb import (
+    DEFAULT_ORIGIN_X_MM,
+    DEFAULT_ORIGIN_Y_MM,
+)
 from pcb_designer.exporter.sexpr import (
     Sym,
     det_uuid,
@@ -200,36 +204,85 @@ def _strip_top_level_blocks(pcb_text: str, keywords: set[str]) -> str:
     return "".join(chunks)
 
 
-def _format_segment_line(seg: RoutedSegment, net_id: int, project_name: str, idx: int) -> str:
+def _format_segment_line(seg: RoutedSegment, project_name: str, idx: int) -> str:
     node = [
         Sym("segment"),
         [Sym("start"), fmt_num(seg.start_x_mm), fmt_num(seg.start_y_mm)],
         [Sym("end"), fmt_num(seg.end_x_mm), fmt_num(seg.end_y_mm)],
         [Sym("width"), fmt_num(seg.width_mm)],
         [Sym("layer"), seg.layer],
-        [Sym("net"), net_id],
-        [Sym("tstamp"), det_uuid(project_name, f"seg:{idx}")],
+        [Sym("net"), seg.net_name],
+        [Sym("uuid"), det_uuid(project_name, f"seg:{idx}")],
     ]
     rendered = serialize_sexpr(node).strip()
     return "  " + rendered.replace("\n", "\n  ")
 
 
-def _format_via_line(via: RoutedVia, net_id: int, project_name: str, idx: int) -> str:
+def _format_via_line(via: RoutedVia, project_name: str, idx: int) -> str:
     node = [
         Sym("via"),
         [Sym("at"), fmt_num(via.x_mm), fmt_num(via.y_mm)],
         [Sym("size"), fmt_num(via.size_mm)],
         [Sym("drill"), fmt_num(via.drill_mm)],
         [Sym("layers"), via.layers[0], via.layers[1]],
-        [Sym("net"), net_id],
-        [Sym("tstamp"), det_uuid(project_name, f"via:{idx}")],
+        [Sym("net"), via.net_name],
+        [Sym("uuid"), det_uuid(project_name, f"via:{idx}")],
     ]
     rendered = serialize_sexpr(node).strip()
     return "  " + rendered.replace("\n", "\n  ")
 
 
+def _extract_net_name_from_node(net_node: list[Any]) -> str | None:
+    if len(net_node) == 2:
+        name = str(net_node[1])
+        return name if name else None
+    if len(net_node) >= 3:
+        name = str(net_node[2])
+        return name if name else None
+    return None
+
+
+def _extract_pcb_net_names(pcb_ast: list[Any]) -> set[str]:
+    """Collect net names from KiCad 10 string nets and legacy numeric net tables."""
+    names: set[str] = set()
+    for item in pcb_ast[1:]:
+        if not isinstance(item, list) or not item:
+            continue
+        kind = item[0]
+        if kind == "net":
+            name = _extract_net_name_from_node(item)
+            if name is not None:
+                names.add(name)
+        elif kind == "footprint":
+            for child in item[1:]:
+                if isinstance(child, list) and child and child[0] == "pad":
+                    net_node = _find_child(child, "net")
+                    if net_node is not None:
+                        name = _extract_net_name_from_node(net_node)
+                        if name is not None:
+                            names.add(name)
+        elif kind in ("segment", "via"):
+            net_node = _find_child(item, "net")
+            if net_node is not None and len(net_node) >= 2:
+                raw_name = net_node[1] if len(net_node) == 2 else net_node[2]
+                name = str(raw_name)
+                if name and not name.isdigit():
+                    names.add(name)
+    return names
+
+
 class SpecctraSesImporter:
-    """Parse Specctra .ses routes/vias and merge them deterministically into .kicad_pcb."""
+    """Parse Specctra .ses routes/vias and merge them deterministically into KiCad 10 .kicad_pcb."""
+
+    def __init__(
+        self,
+        origin_x_mm: float = DEFAULT_ORIGIN_X_MM,
+        origin_y_mm: float = DEFAULT_ORIGIN_Y_MM,
+        dsn_includes_origin: bool = True,
+    ) -> None:
+        self.origin_x_mm = float(origin_x_mm)
+        self.origin_y_mm = float(origin_y_mm)
+        self.dsn_includes_origin = dsn_includes_origin
 
     def parse_ses_text(self, ses_text: str) -> tuple[list[RoutedSegment], list[RoutedVia]]:
         """Parse wires and vias from Specctra SES text into KiCad mm coordinates."""
@@ -259,6 +312,8 @@ class SpecctraSesImporter:
 
         scale = _extract_resolution_scale(ast, routes_node)
         via_padstacks = _extract_via_padstacks(routes_node, scale)
+        shift_x = 0.0 if self.dsn_includes_origin else self.origin_x_mm
+        shift_y = 0.0 if self.dsn_includes_origin else self.origin_y_mm
 
         network_out = _find_child(routes_node, "network_out")
         if network_out is None:
@@ -297,10 +352,10 @@ class SpecctraSesImporter:
                             loc="ses",
                         )
                     for idx in range(0, len(coords) - 2, 2):
-                        x1 = round(coords[idx] * scale, 4)
-                        y1 = round(-coords[idx + 1] * scale, 4)
-                        x2 = round(coords[idx + 2] * scale, 4)
-                        y2 = round(-coords[idx + 3] * scale, 4)
+                        x1 = round(coords[idx] * scale + shift_x, 4)
+                        y1 = round(-coords[idx + 1] * scale + shift_y, 4)
+                        x2 = round(coords[idx + 2] * scale + shift_x, 4)
+                        y2 = round(-coords[idx + 3] * scale + shift_y, 4)
                         if abs(x2 - x1) < 1e-6 and abs(y2 - y1) < 1e-6:
                             continue
                         segments.append(
@@ -317,8 +372,8 @@ class SpecctraSesImporter:
                 elif kind == "via" and len(item) >= 4:
                     ps_name = str(item[1])
                     try:
-                        x_mm = round(float(item[2]) * scale, 4)
-                        y_mm = round(-float(item[3]) * scale, 4)
+                        x_mm = round(float(item[2]) * scale + shift_x, 4)
+                        y_mm = round(-float(item[3]) * scale + shift_y, 4)
                     except (TypeError, ValueError) as exc:
                         raise RouterError(
                             code="SES_PARSE_ERROR",
@@ -345,6 +400,7 @@ class SpecctraSesImporter:
         ses_path: Path | str,
         output_path: Path | str,
         project_name: str = "board",
+        valid_nets: set[str] | None = None,
     ) -> SesImportSummary:
         """Merge parsed SES segments and vias deterministically into output_path."""
         pcb_file = Path(pcb_path)
@@ -372,20 +428,14 @@ class SpecctraSesImporter:
                 loc="pcb_path",
             ) from exc
 
-        net_map: dict[str, int] = {}
-        for item in pcb_ast[1:]:
-            if isinstance(item, list) and len(item) >= 3 and item[0] == "net":
-                try:
-                    net_map[str(item[2])] = int(item[1])
-                except (TypeError, ValueError):
-                    continue
+        known_nets = _extract_pcb_net_names(pcb_ast) | set(valid_nets or ())
 
         ses_text = ses_file.read_text(encoding="utf-8")
         segments, vias = self.parse_ses_text(ses_text)
 
         routed_nets_set: set[str] = set()
         for seg in segments:
-            if seg.net_name not in net_map:
+            if seg.net_name not in known_nets:
                 raise RouterError(
                     code="UNKNOWN_SES_NET",
                     msg=f"SES segment references unknown net '{seg.net_name}' not in PCB net table",
@@ -394,7 +444,7 @@ class SpecctraSesImporter:
             routed_nets_set.add(seg.net_name)
 
         for via in vias:
-            if via.net_name not in net_map:
+            if via.net_name not in known_nets:
                 raise RouterError(
                     code="UNKNOWN_SES_NET",
                     msg=f"SES via references unknown net '{via.net_name}' not in PCB net table",
@@ -402,7 +452,11 @@ class SpecctraSesImporter:
                 )
             routed_nets_set.add(via.net_name)
 
-        stripped_pcb = _strip_top_level_blocks(pcb_text, {"segment", "via"})
+        embedded_fonts_node = _find_child(pcb_ast, "embedded_fonts")
+        strip_keywords = {"segment", "via"}
+        if embedded_fonts_node is not None:
+            strip_keywords.add("embedded_fonts")
+        stripped_pcb = _strip_top_level_blocks(pcb_text, strip_keywords)
         close_idx = stripped_pcb.rfind(")")
         if close_idx == -1:
             raise RouterError(
@@ -413,19 +467,20 @@ class SpecctraSesImporter:
 
         insert_lines: list[str] = []
         for idx, seg in enumerate(segments):
-            insert_lines.append(
-                _format_segment_line(seg, net_map[seg.net_name], project_name, idx)
-            )
+            insert_lines.append(_format_segment_line(seg, project_name, idx))
         for idx, via in enumerate(vias):
-            insert_lines.append(
-                _format_via_line(via, net_map[via.net_name], project_name, idx)
-            )
+            insert_lines.append(_format_via_line(via, project_name, idx))
 
         prefix = stripped_pcb[:close_idx].rstrip()
+        trailing_fonts = ""
+        if embedded_fonts_node is not None and len(embedded_fonts_node) >= 2:
+            font_flag = "yes" if str(embedded_fonts_node[1]) == "yes" else "no"
+            trailing_fonts = f"  (embedded_fonts {font_flag})\n"
+
         if insert_lines:
-            merged_text = prefix + "\n\n" + "\n".join(insert_lines) + "\n)\n"
+            merged_text = prefix + "\n\n" + "\n".join(insert_lines) + "\n" + trailing_fonts + ")\n"
         else:
-            merged_text = prefix + "\n)\n"
+            merged_text = prefix + "\n" + trailing_fonts + ")\n"
 
         if not verify_parentheses_balanced(merged_text):
             raise RouterError(

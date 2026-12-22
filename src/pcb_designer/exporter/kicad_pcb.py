@@ -12,35 +12,39 @@ from pcb_designer.state.project_manager import _atomic_write_text
 
 from .sexpr import Sym, det_uuid, fmt_num, serialize_sexpr, verify_parentheses_balanced
 
+DEFAULT_ORIGIN_X_MM: float = 100.0
+DEFAULT_ORIGIN_Y_MM: float = 80.0
+KICAD10_FORMAT_VERSION: int = 20260206
+
 
 def _build_layers_node(layer_count: int) -> list[Any]:
     layers: list[Any] = [Sym("layers"), [0, "F.Cu", Sym("signal")]]
     if layer_count > 2:
         for inner_idx in range(1, layer_count - 1):
-            layers.append([inner_idx, f"In{inner_idx}.Cu", Sym("signal")])
+            layers.append([2 + 2 * inner_idx, f"In{inner_idx}.Cu", Sym("signal")])
     if layer_count >= 2:
-        layers.append([31, "B.Cu", Sym("signal")])
+        layers.append([2, "B.Cu", Sym("signal")])
 
     layers.extend(
         [
-            [32, "B.Adhes", Sym("user"), "B.Adhesive"],
-            [33, "F.Adhes", Sym("user"), "F.Adhesive"],
-            [34, "B.Paste", Sym("user")],
-            [35, "F.Paste", Sym("user")],
-            [36, "B.SilkS", Sym("user"), "B.Silkscreen"],
-            [37, "F.SilkS", Sym("user"), "F.Silkscreen"],
-            [38, "B.Mask", Sym("user")],
-            [39, "F.Mask", Sym("user")],
-            [40, "Dwgs.User", Sym("user"), "User.Drawings"],
-            [41, "Cmts.User", Sym("user"), "User.Comments"],
-            [42, "Eco1.User", Sym("user"), "User.Eco1"],
-            [43, "Eco2.User", Sym("user"), "User.Eco2"],
-            [44, "Edge.Cuts", Sym("user")],
-            [45, "Margin", Sym("user")],
-            [46, "B.CrtYd", Sym("user"), "B.Courtyard"],
-            [47, "F.CrtYd", Sym("user"), "F.Courtyard"],
-            [48, "B.Fab", Sym("user")],
-            [49, "F.Fab", Sym("user")],
+            [9, "F.Adhes", Sym("user"), "F.Adhesive"],
+            [11, "B.Adhes", Sym("user"), "B.Adhesive"],
+            [13, "F.Paste", Sym("user")],
+            [15, "B.Paste", Sym("user")],
+            [5, "F.SilkS", Sym("user"), "F.Silkscreen"],
+            [7, "B.SilkS", Sym("user"), "B.Silkscreen"],
+            [1, "F.Mask", Sym("user")],
+            [3, "B.Mask", Sym("user")],
+            [17, "Dwgs.User", Sym("user"), "User.Drawings"],
+            [19, "Cmts.User", Sym("user"), "User.Comments"],
+            [21, "Eco1.User", Sym("user"), "User.Eco1"],
+            [23, "Eco2.User", Sym("user"), "User.Eco2"],
+            [25, "Edge.Cuts", Sym("user")],
+            [27, "Margin", Sym("user")],
+            [31, "F.CrtYd", Sym("user"), "F.Courtyard"],
+            [29, "B.CrtYd", Sym("user"), "B.Courtyard"],
+            [35, "F.Fab", Sym("user")],
+            [33, "B.Fab", Sym("user")],
         ]
     )
     return layers
@@ -53,42 +57,61 @@ def _at_node(x: float, y: float, rotation_deg: float = 0.0) -> list[Any]:
 
 
 class KiCadPcbExporter:
-    """Compile a ProjectIR and PlacementResult into a self-contained .kicad_pcb file."""
+    """Compile a ProjectIR and PlacementResult into a self-contained KiCad 10 .kicad_pcb file."""
 
-    def __init__(self, catalog: PartCatalog | None = None) -> None:
+    def __init__(
+        self,
+        catalog: PartCatalog | None = None,
+        origin_x_mm: float = DEFAULT_ORIGIN_X_MM,
+        origin_y_mm: float = DEFAULT_ORIGIN_Y_MM,
+    ) -> None:
         self.catalog = catalog if catalog is not None else PartCatalog()
+        self.origin_x_mm = float(origin_x_mm)
+        self.origin_y_mm = float(origin_y_mm)
 
     def build_pcb_text(self, ir: ProjectIR, placement: PlacementResult) -> str:
-        """Build deterministic KiCad S-expression text without side effects."""
+        """Build deterministic KiCad 10 S-expression text without side effects."""
         board_w = ir.board.width_mm
         board_h = ir.board.height_mm
+        ox = self.origin_x_mm
+        oy = self.origin_y_mm
 
         root: list[Any] = [
             Sym("kicad_pcb"),
-            [Sym("version"), 20221018],
-            [Sym("generator"), Sym("pcb_designer")],
-            [Sym("general"), [Sym("thickness"), fmt_num(1.6)]],
+            [Sym("version"), KICAD10_FORMAT_VERSION],
+            [Sym("generator"), "pcbnew"],
+            [Sym("generator_version"), "10.0"],
+            [
+                Sym("general"),
+                [Sym("thickness"), fmt_num(1.6)],
+                [Sym("legacy_teardrops"), False],
+            ],
             [Sym("paper"), "A4"],
             _build_layers_node(ir.board.layers),
-            [Sym("setup"), [Sym("pad_to_mask_clearance"), fmt_num(0)]],
+            [
+                Sym("setup"),
+                [Sym("pad_to_mask_clearance"), fmt_num(0)],
+                [Sym("allow_soldermask_bridges_in_footprints"), False],
+                [Sym("tenting"), [Sym("front"), True], [Sym("back"), True]],
+                [Sym("covering"), [Sym("front"), False], [Sym("back"), False]],
+                [Sym("plugging"), [Sym("front"), False], [Sym("back"), False]],
+                [Sym("capping"), False],
+                [Sym("filling"), False],
+            ],
         ]
 
-        # Net table: net 0 is always the unconnected net ""
-        root.append([Sym("net"), 0, ""])
-        net_id_by_name: dict[str, int] = {}
-        pin_to_net: dict[tuple[str, str], tuple[int, str]] = {}
-        for idx, net in enumerate(ir.nets, start=1):
-            net_id_by_name[net.name] = idx
-            root.append([Sym("net"), idx, net.name])
+        # KiCad 10 references nets directly by string name on pads/segments/vias
+        pin_to_net: dict[tuple[str, str], str] = {}
+        for net in ir.nets:
             for conn in net.connections:
-                pin_to_net[(conn.ref, conn.pin)] = (idx, net.name)
+                pin_to_net[(conn.ref, conn.pin)] = net.name
 
-        # Board outline (Edge.Cuts closed rectangle)
+        # Board outline (Edge.Cuts closed rectangle shifted by board origin offset)
         corners = [
-            ((0.0, 0.0), (board_w, 0.0)),
-            ((board_w, 0.0), (board_w, board_h)),
-            ((board_w, board_h), (0.0, board_h)),
-            ((0.0, board_h), (0.0, 0.0)),
+            ((ox, oy), (ox + board_w, oy)),
+            ((ox + board_w, oy), (ox + board_w, oy + board_h)),
+            ((ox + board_w, oy + board_h), (ox, oy + board_h)),
+            ((ox, oy + board_h), (ox, oy)),
         ]
         for edge_idx, ((x1, y1), (x2, y2)) in enumerate(corners):
             root.append(
@@ -96,9 +119,13 @@ class KiCadPcbExporter:
                     Sym("gr_line"),
                     [Sym("start"), fmt_num(x1), fmt_num(y1)],
                     [Sym("end"), fmt_num(x2), fmt_num(y2)],
+                    [
+                        Sym("stroke"),
+                        [Sym("width"), fmt_num(0.1)],
+                        [Sym("type"), Sym("solid")],
+                    ],
                     [Sym("layer"), "Edge.Cuts"],
-                    [Sym("width"), fmt_num(0.1)],
-                    [Sym("tstamp"), det_uuid(ir.project_name, f"edge:{edge_idx}")],
+                    [Sym("uuid"), det_uuid(ir.project_name, f"edge:{edge_idx}")],
                 ]
             )
 
@@ -113,6 +140,8 @@ class KiCadPcbExporter:
                 self._build_footprint_node(ir.project_name, comp, placed, pin_to_net)
             )
 
+        root.append([Sym("embedded_fonts"), False])
+
         text = serialize_sexpr(root)
         if not verify_parentheses_balanced(text):
             raise ValueError("Generated .kicad_pcb S-expression has unbalanced parentheses")
@@ -123,7 +152,7 @@ class KiCadPcbExporter:
         project_name: str,
         comp: Component,
         placed: PlacedComponent,
-        pin_to_net: dict[tuple[str, str], tuple[int, str]],
+        pin_to_net: dict[tuple[str, str], str],
     ) -> list[Any]:
         part = self.catalog.resolve_component_part(comp)
         side = "F" if placed.layer == "F.Cu" else "B"
@@ -134,20 +163,25 @@ class KiCadPcbExporter:
         half_w = part.courtyard_mm.width / 2.0
         half_h = part.courtyard_mm.height / 2.0
         ref_offset_y = -(half_h + 0.6)
+        attr_kind = "through_hole" if any(p.pad_type == "thru_hole" for p in part.pads) else "smd"
 
         fp_node: list[Any] = [
             Sym("footprint"),
             comp.footprint,
             [Sym("layer"), placed.layer],
-            [Sym("tstamp"), det_uuid(project_name, f"fp:{comp.ref}")],
-            _at_node(placed.x_mm, placed.y_mm, placed.rotation_deg),
+            [Sym("uuid"), det_uuid(project_name, f"fp:{comp.ref}")],
+            _at_node(
+                placed.x_mm + self.origin_x_mm,
+                placed.y_mm + self.origin_y_mm,
+                placed.rotation_deg,
+            ),
             [
-                Sym("fp_text"),
-                Sym("reference"),
+                Sym("property"),
+                "Reference",
                 comp.ref,
                 _at_node(0.0, ref_offset_y, placed.rotation_deg),
                 [Sym("layer"), silk_layer],
-                [Sym("tstamp"), det_uuid(project_name, f"fp:{comp.ref}:ref")],
+                [Sym("uuid"), det_uuid(project_name, f"fp:{comp.ref}:ref")],
                 [
                     Sym("effects"),
                     [
@@ -158,12 +192,12 @@ class KiCadPcbExporter:
                 ],
             ],
             [
-                Sym("fp_text"),
-                Sym("value"),
+                Sym("property"),
+                "Value",
                 comp.value,
                 _at_node(0.0, 0.0, placed.rotation_deg),
                 [Sym("layer"), fab_layer],
-                [Sym("tstamp"), det_uuid(project_name, f"fp:{comp.ref}:val")],
+                [Sym("uuid"), det_uuid(project_name, f"fp:{comp.ref}:val")],
                 [
                     Sym("effects"),
                     [
@@ -173,6 +207,7 @@ class KiCadPcbExporter:
                     ],
                 ],
             ],
+            [Sym("attr"), Sym(attr_kind)],
         ]
 
         # Courtyard box (4 closed fp_line segments on F.CrtYd / B.CrtYd)
@@ -194,7 +229,7 @@ class KiCadPcbExporter:
                         [Sym("type"), Sym("solid")],
                     ],
                     [Sym("layer"), crtyd_layer],
-                    [Sym("tstamp"), det_uuid(project_name, f"fp:{comp.ref}:crtyd:{edge_idx}")],
+                    [Sym("uuid"), det_uuid(project_name, f"fp:{comp.ref}:crtyd:{edge_idx}")],
                 ]
             )
 
@@ -212,23 +247,24 @@ class KiCadPcbExporter:
                 assert pad.drill_mm is not None
                 pad_node.append([Sym("drill"), fmt_num(pad.drill_mm)])
                 pad_node.append([Sym("layers"), "*.Cu", "*.Mask"])
+                pad_node.append([Sym("remove_unused_layers"), False])
             else:
                 pad_node.append(
-                    [Sym("layers"), f"{side}.Cu", f"{side}.Paste", f"{side}.Mask"]
+                    [Sym("layers"), f"{side}.Cu", f"{side}.Mask", f"{side}.Paste"]
                 )
             if pad.shape == "roundrect":
                 pad_node.append([Sym("roundrect_rratio"), fmt_num(0.25)])
 
-            net_info = pin_to_net.get((comp.ref, pad.number))
-            if net_info is not None:
-                net_id, net_name = net_info
-                pad_node.append([Sym("net"), net_id, net_name])
+            net_name = pin_to_net.get((comp.ref, pad.number))
+            if net_name is not None:
+                pad_node.append([Sym("net"), net_name])
 
             pad_node.append(
-                [Sym("tstamp"), det_uuid(project_name, f"fp:{comp.ref}:pad:{pad.number}")]
+                [Sym("uuid"), det_uuid(project_name, f"fp:{comp.ref}:pad:{pad.number}")]
             )
             fp_node.append(pad_node)
 
+        fp_node.append([Sym("embedded_fonts"), False])
         return fp_node
 
     def export(
@@ -237,7 +273,7 @@ class KiCadPcbExporter:
         placement: PlacementResult,
         output_path: Path | str,
     ) -> Path:
-        """Write a deterministic .kicad_pcb file atomically and return its path."""
+        """Write a deterministic KiCad 10 .kicad_pcb file atomically and return its path."""
         target = Path(output_path)
         text = self.build_pcb_text(ir, placement)
         _atomic_write_text(target, text)

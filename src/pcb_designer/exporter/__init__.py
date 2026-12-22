@@ -1,6 +1,11 @@
 """KiCad exporter package exports."""
 
-from .kicad_pcb import KiCadPcbExporter
+from .kicad_pcb import (
+    DEFAULT_ORIGIN_X_MM,
+    DEFAULT_ORIGIN_Y_MM,
+    KICAD10_FORMAT_VERSION,
+    KiCadPcbExporter,
+)
 from .sexpr import (
     Sym,
     det_uuid,
@@ -11,6 +16,9 @@ from .sexpr import (
 )
 
 __all__ = [
+    "DEFAULT_ORIGIN_X_MM",
+    "DEFAULT_ORIGIN_Y_MM",
+    "KICAD10_FORMAT_VERSION",
     "KiCadPcbExporter",
     "Sym",
     "det_uuid",
